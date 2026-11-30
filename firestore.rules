@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInWithPassword() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function hasWorkspaceAccess() {
+      return signedInWithPassword()
+        && get(/databases/$(database)/documents/fieldsync_users/$(request.auth.uid)).data.enabled == true;
+    }
+
+    match /fieldsync_users/{uid} {
+      allow get: if signedInWithPassword() && request.auth.uid == uid;
+    }
+
+    match /triage_records/{recordId} {
+      allow read, delete: if hasWorkspaceAccess();
+      allow create: if hasWorkspaceAccess()
+        && (!('syncedByUid' in request.resource.data) || request.resource.data.syncedByUid == request.auth.uid);
+    }
+
+    match /fieldsync_anonymous_workspaces/{uid}/triage_records/{recordId} {
+      function ownsAnonymousWorkspace() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.firebase.sign_in_provider == 'anonymous';
+      }
+
+      allow get: if ownsAnonymousWorkspace();
+      allow create: if ownsAnonymousWorkspace() && request.resource.data.syncedByUid == uid;
+    }
+  }
+}
